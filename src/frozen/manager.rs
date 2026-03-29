@@ -16,7 +16,7 @@ use tokio::time::{Duration, Instant, interval, sleep};
 use tokio_serial::SerialStream;
 use tokio_util::codec::Framed;
 
-pub const PORT: &str = "/dev/ttymxc2";
+pub const PORT: &str = "/dev/ttyS1";
 const BAUD: u32 = 38400;
 
 const HWINFO_INT: Duration = Duration::from_secs(1);

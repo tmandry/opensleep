@@ -20,7 +20,7 @@ use tokio::time::{Instant, interval, timeout};
 use tokio_serial::SerialStream;
 use tokio_util::codec::Framed;
 
-pub const PORT: &str = "/dev/ttymxc0";
+pub const PORT: &str = "/dev/ttyS2";
 const BOOTLOADER_BAUD: u32 = 38400;
 const FIRMWARE_BAUD: u32 = 115200;
 const TIMEOUT: Duration = Duration::from_secs(5);
