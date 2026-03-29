@@ -1,3 +1,5 @@
+#![allow(unused, reason = "disabled in this fork")]
+
 pub mod command;
 pub mod manager;
 pub mod packet;

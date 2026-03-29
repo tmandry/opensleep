@@ -39,7 +39,7 @@ pub async fn main() {
     resetter.reset_subsystems().await.unwrap();
     let led = IS31FL3194Controller::new(resetter.take());
 
-    let (calibrate_tx, calibrate_rx) = mpsc::channel(32);
+    let (calibrate_tx, _calibrate_rx) = mpsc::channel(32);
 
     let mut mqtt_man = MqttManager::new(
         config_tx.clone(),
@@ -66,18 +66,18 @@ pub async fn main() {
             }
         }
 
-        res = sensor::run(
-            sensor::PORT,
-            config_tx,
-            config_rx,
-            calibrate_rx,
-            mqtt_man.client.clone()
-        ) => {
-            match res {
-                Ok(_) => log::error!("Sensor task unexpectedly exited"),
-                Err(e) => log::error!("Sensor task failed: {e}"),
-            }
-        }
+        // res = sensor::run(
+        //     sensor::PORT,
+        //     config_tx,
+        //     config_rx,
+        //     calibrate_rx,
+        //     mqtt_man.client.clone()
+        // ) => {
+        //     match res {
+        //         Ok(_) => log::error!("Sensor task unexpectedly exited"),
+        //         Err(e) => log::error!("Sensor task failed: {e}"),
+        //     }
+        // }
 
         _ = mqtt_man.run() => {
             log::error!("MQTT manager unexpectedly exited");
