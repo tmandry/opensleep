@@ -1,8 +1,13 @@
+// Disable some things when running tests on non-linux targets.
+#![cfg_attr(not(target_os = "linux"), allow(unused))]
+
 mod common;
 mod config;
+#[cfg(target_os = "linux")]
 mod frozen;
 mod led;
 mod mqtt;
+#[cfg(target_os = "linux")]
 mod reset;
 mod sensor;
 
@@ -11,11 +16,12 @@ use std::fs;
 use config::Config;
 use tokio::sync::{mpsc, watch};
 
-use crate::{led::IS31FL3194Controller, mqtt::MqttManager, reset::ResetController};
+use crate::{led::IS31FL3194Controller, mqtt::MqttManager};
 
 pub const VERSION: &str = "2.0.0";
 pub const NAME: &str = "opensleep";
 
+#[cfg(target_os = "linux")]
 #[tokio::main]
 pub async fn main() {
     env_logger::init();
@@ -35,7 +41,7 @@ pub async fn main() {
     );
 
     // reset
-    let mut resetter = ResetController::new().unwrap();
+    let mut resetter = reset::ResetController::new().unwrap();
     resetter.reset_subsystems().await.unwrap();
     let led = IS31FL3194Controller::new(resetter.take());
 
