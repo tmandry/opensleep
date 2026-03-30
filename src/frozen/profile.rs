@@ -10,17 +10,28 @@ impl FrozenTarget {
     pub fn calc_wanted(
         timezone: &TimeZone,
         away_mode: &bool,
-        side_config: &SidesConfig,
+        side_config: &Option<SidesConfig>,
         side: &BedSide,
+        manual_target: &Option<f32>,
+        side_enabled: &bool,
     ) -> Self {
-        if *away_mode {
-            // disabled
+        if *away_mode || !*side_enabled {
             return FrozenTarget::default();
         }
 
-        let now = Timestamp::now().to_zoned(timezone.clone()).time();
+        if let Some(temp) = manual_target {
+            return FrozenTarget {
+                enabled: true,
+                temp: (*temp * 100.0) as u16,
+            };
+        }
 
-        side_config.get_side(side).calc_target(now)
+        if let Some(cfg) = side_config {
+            let now = Timestamp::now().to_zoned(timezone.clone()).time();
+            return cfg.get_side(side).calc_target(now);
+        }
+
+        FrozenTarget::default()
     }
 }
 

@@ -2,7 +2,7 @@ use crate::{
     NAME, VERSION,
     config::{
         self, Config,
-        mqtt::{TOPIC_SET_AWAY_MODE, TOPIC_SET_PRESENCE, TOPIC_SET_PRIME, TOPIC_SET_PROFILE},
+        mqtt::{TOPIC_SET_AWAY_MODE, TOPIC_SET_ENABLED, TOPIC_SET_PRESENCE, TOPIC_SET_PRIME, TOPIC_SET_PROFILE, TOPIC_SET_TARGET},
     },
     sensor::presence::TOPIC_CALIBRATE,
 };
@@ -192,6 +192,8 @@ impl MqttManager {
             subscribe(&mut client, TOPIC_SET_PRIME).await;
             subscribe(&mut client, TOPIC_SET_PROFILE).await;
             subscribe(&mut client, TOPIC_SET_PRESENCE).await;
+            subscribe(&mut client, TOPIC_SET_TARGET).await;
+            subscribe(&mut client, TOPIC_SET_ENABLED).await;
 
             config.publish(&mut client).await;
 

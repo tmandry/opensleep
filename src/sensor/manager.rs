@@ -27,12 +27,12 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 
 type Reader = SplitStream<Framed<SerialStream, PacketCodec<SensorPacket>>>;
 type Writer = SplitSink<Framed<SerialStream, PacketCodec<SensorPacket>>, SensorCommand>;
-type CommandCheck = fn(&SensorState, &Time, &bool, &SidesConfig) -> Option<SensorCommand>;
+type CommandCheck = fn(&SensorState, &Time, &bool, &Option<SidesConfig>) -> Option<SensorCommand>;
 
 struct CommandScheduler {
     cmds: Vec<RegisteredCommand>,
     away_mode: bool,
-    sides_config: SidesConfig,
+    sides_config: Option<SidesConfig>,
     writer: Writer,
 }
 
@@ -115,7 +115,7 @@ pub async fn run(
 }
 
 impl CommandScheduler {
-    fn new(away_mode: bool, sides_config: SidesConfig, writer: Writer) -> Self {
+    fn new(away_mode: bool, sides_config: Option<SidesConfig>, writer: Writer) -> Self {
         let now = Instant::now();
         const CONFIG_RES_TIME: Duration = Duration::from_millis(800);
         Self {
@@ -252,10 +252,10 @@ impl CommandScheduler {
 fn get_alarm_cmd(
     state: &SensorState,
     now: &Time,
-    sides_config: &SidesConfig,
+    sides_config: &Option<SidesConfig>,
     side: &BedSide,
 ) -> Option<SensorCommand> {
-    let cfg = sides_config.get_side(side);
+    let cfg = sides_config.as_ref()?.get_side(side);
     let alarm_cfg = cfg.alarm.as_ref()?;
     let alarm_start = cfg.wake - Span::new().seconds(alarm_cfg.offset);
     let alarm_end = alarm_start + Span::new().seconds(alarm_cfg.duration);

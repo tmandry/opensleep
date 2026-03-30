@@ -34,10 +34,17 @@ const TOPIC_PRESENCE_BASELINES: &str = "opensleep/state/config/presence/baseline
 const TOPIC_PRESENCE_THRESHOLD: &str = "opensleep/state/config/presence/threshold";
 const TOPIC_PRESENCE_DEBOUNCE_COUNT: &str = "opensleep/state/config/presence/debounce_count";
 
+const TOPIC_LEFT_TARGET: &str = "opensleep/state/config/left_target";
+const TOPIC_RIGHT_TARGET: &str = "opensleep/state/config/right_target";
+const TOPIC_LEFT_ENABLED: &str = "opensleep/state/config/left_enabled";
+const TOPIC_RIGHT_ENABLED: &str = "opensleep/state/config/right_enabled";
+
 pub const TOPIC_SET_AWAY_MODE: &str = "opensleep/actions/set_away_mode";
 pub const TOPIC_SET_PRIME: &str = "opensleep/actions/set_prime";
 pub const TOPIC_SET_PROFILE: &str = "opensleep/actions/set_profile";
 pub const TOPIC_SET_PRESENCE: &str = "opensleep/actions/set_presence_config";
+pub const TOPIC_SET_TARGET: &str = "opensleep/actions/set_target";
+pub const TOPIC_SET_ENABLED: &str = "opensleep/actions/set_enabled";
 
 impl PresenceConfig {
     async fn publish(&self, client: &mut AsyncClient) {
@@ -70,29 +77,37 @@ impl PresenceConfig {
     }
 }
 
-impl SidesConfig {
-    async fn publish(&self, client: &mut AsyncClient) {
-        match &self {
-            SidesConfig::Solo(solo) => {
-                publish_guaranteed_wait(client, TOPIC_PROFILE_TYPE, true, "solo").await;
-                publish_left_profile(client, solo).await;
-            }
-            SidesConfig::Couples { left, right } => {
-                publish_guaranteed_wait(client, TOPIC_PROFILE_TYPE, true, "couples").await;
-
-                publish_left_profile(client, left).await;
-
-                publish_profile(
-                    client,
-                    right,
-                    TOPIC_PROFILE_RIGHT_SLEEP,
-                    TOPIC_PROFILE_RIGHT_WAKE,
-                    TOPIC_PROFILE_RIGHT_TEMPERATURES,
-                    TOPIC_PROFILE_RIGHT_ALARM,
-                )
-                .await;
-            }
+async fn publish_sides_config(profile: &Option<SidesConfig>, client: &mut AsyncClient) {
+    match profile {
+        None => {
+            publish_guaranteed_wait(client, TOPIC_PROFILE_TYPE, true, "none").await;
         }
+        Some(SidesConfig::Solo(solo)) => {
+            publish_guaranteed_wait(client, TOPIC_PROFILE_TYPE, true, "solo").await;
+            publish_left_profile(client, solo).await;
+        }
+        Some(SidesConfig::Couples { left, right }) => {
+            publish_guaranteed_wait(client, TOPIC_PROFILE_TYPE, true, "couples").await;
+
+            publish_left_profile(client, left).await;
+
+            publish_profile(
+                client,
+                right,
+                TOPIC_PROFILE_RIGHT_SLEEP,
+                TOPIC_PROFILE_RIGHT_WAKE,
+                TOPIC_PROFILE_RIGHT_TEMPERATURES,
+                TOPIC_PROFILE_RIGHT_ALARM,
+            )
+            .await;
+        }
+    }
+}
+
+fn target_to_string(target: &Option<f32>) -> String {
+    match target {
+        Some(t) => t.to_string(),
+        None => "none".to_string(),
     }
 }
 
@@ -127,7 +142,13 @@ impl Config {
             presence.publish(client).await;
         }
 
-        self.profile.publish(client).await;
+        publish_sides_config(&self.profile, client).await;
+
+        // manual control
+        publish_guaranteed_wait(client, TOPIC_LEFT_TARGET, true, target_to_string(&self.left_target)).await;
+        publish_guaranteed_wait(client, TOPIC_RIGHT_TARGET, true, target_to_string(&self.right_target)).await;
+        publish_guaranteed_wait(client, TOPIC_LEFT_ENABLED, true, self.left_enabled.to_string()).await;
+        publish_guaranteed_wait(client, TOPIC_RIGHT_ENABLED, true, self.right_enabled.to_string()).await;
 
         log::debug!("Published config");
     }
@@ -195,6 +216,10 @@ pub async fn handle_action(
         }
 
         TOPIC_SET_PROFILE => {
+            let sides = cfg.profile.as_mut().ok_or(
+                "No profile configured. Set profile to Solo or Couples first."
+            )?;
+
             // TARGET.FIELD=VALUE
             let (target, rhs) = payload
                 .trim()
@@ -206,24 +231,24 @@ pub async fn handle_action(
                 .split_once('=')
                 .ok_or("Invalid input. Requires `TARGET.FIELD=VALUE`")?;
 
-            if ["left", "right"].contains(&target) && cfg.profile.is_solo() {
+            if ["left", "right"].contains(&target) && sides.is_solo() {
                 return Err(
                     "Cannot modify profile in `couples` mode (currently in `solo` mode)".into(),
                 );
             }
 
             let profile = match target {
-                "left" => cfg.profile.unwrap_left_mut(),
-                "right" => cfg.profile.unwrap_right_mut(),
+                "left" => sides.unwrap_left_mut(),
+                "right" => sides.unwrap_right_mut(),
                 "both" => {
-                    if cfg.profile.is_couples() {
+                    if sides.is_couples() {
                         return Err(
                             "Cannot modify profile in `solo` mode (currently in `couples` mode)"
                                 .into(),
                         );
                     }
 
-                    cfg.profile.unwrap_solo_mut()
+                    sides.unwrap_solo_mut()
                 }
                 _ => return Err("Invalid TARGET. Must be `left`, `right`, or `both`".into()),
             };
@@ -249,7 +274,59 @@ pub async fn handle_action(
             }
 
             log::info!("Updated profile ({target}::{field} -> {value})");
-            cfg.profile.publish(client).await;
+            publish_sides_config(&cfg.profile, client).await;
+        }
+
+        TOPIC_SET_TARGET => {
+            // SIDE=VALUE (e.g. "left=23.5" or "right=none")
+            let (side, value) = payload
+                .trim()
+                .split_once('=')
+                .ok_or("Invalid input. Requires `SIDE=VALUE` (e.g. `left=23.5` or `right=none`)")?;
+
+            let target: Option<f32> = match value.trim() {
+                "none" => None,
+                v => Some(v.parse().map_err(|e: std::num::ParseFloatError| e.to_string())?),
+            };
+
+            match side.trim() {
+                "left" => {
+                    cfg.left_target = target;
+                    publish_guaranteed_wait(client, TOPIC_LEFT_TARGET, true, target_to_string(&cfg.left_target)).await;
+                }
+                "right" => {
+                    cfg.right_target = target;
+                    publish_guaranteed_wait(client, TOPIC_RIGHT_TARGET, true, target_to_string(&cfg.right_target)).await;
+                }
+                _ => return Err("Invalid SIDE. Must be `left` or `right`".into()),
+            }
+
+            log::info!("Set {side} target to {}", target_to_string(&target));
+        }
+
+        TOPIC_SET_ENABLED => {
+            // SIDE=VALUE (e.g. "left=true" or "right=false")
+            let (side, value) = payload
+                .trim()
+                .split_once('=')
+                .ok_or("Invalid input. Requires `SIDE=VALUE` (e.g. `left=true` or `right=false`)")?;
+
+            let enabled: bool = value.trim().parse()
+                .map_err(|_| "Invalid value. Must be `true` or `false`")?;
+
+            match side.trim() {
+                "left" => {
+                    cfg.left_enabled = enabled;
+                    publish_guaranteed_wait(client, TOPIC_LEFT_ENABLED, true, cfg.left_enabled.to_string()).await;
+                }
+                "right" => {
+                    cfg.right_enabled = enabled;
+                    publish_guaranteed_wait(client, TOPIC_RIGHT_ENABLED, true, cfg.right_enabled.to_string()).await;
+                }
+                _ => return Err("Invalid SIDE. Must be `left` or `right`".into()),
+            }
+
+            log::info!("Set {side} enabled to {enabled}");
         }
 
         TOPIC_SET_PRESENCE => {

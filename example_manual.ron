@@ -1,0 +1,36 @@
+(
+    timezone: "America/New_York",
+
+    // Away mode will disable temperature control and alarms
+    away_mode: false,
+
+    // What time to prime the bed. Make sure this does not interfere with the sleep profile.
+    prime: "15:00",
+
+    led: (
+        idle: Fixed(0, 255, 0),
+        active: SlowBreath(255, 0, 0),
+        band: Three,
+    ),
+
+    mqtt: (
+        server: "homeassistant.local",
+        port: 1883,
+        user: "example",
+        password: "1234"
+    ),
+
+    // No scheduled profile -- temperature is controlled manually via MQTT
+    // Use actions/set_target to set temperature (e.g. "left=23.5")
+    // Use actions/set_enabled to enable/disable a side (e.g. "left=false")
+    profile: None,
+
+    // Manual target temperatures in degrees celsius.
+    // These can also be set at runtime via MQTT actions/set_target.
+    left_target: 25.0,
+    right_target: 23.0,
+
+    // Per-side enable/disable. Defaults to true if omitted.
+    left_enabled: true,
+    right_enabled: true,
+)

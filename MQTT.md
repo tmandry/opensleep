@@ -42,8 +42,12 @@
         - `idle`: `LedPattern`
         - `active`: `LedPattern`
         - `band`: `CurrentBand`
+      - `left_target`: `celcius`|`"none"` (manual target temperature for left side)
+      - `right_target`: `celcius`|`"none"` (manual target temperature for right side)
+      - `left_enabled`: `bool` (whether left side is enabled)
+      - `right_enabled`: `bool` (whether right side is enabled)
       - `profile/`
-        - `type`: `string` ("couples" or "solo")
+        - `type`: `string` ("couples", "solo", or "none")
         - `left/`, `right/` (solo mode only publishes to `left/`)
           - `sleep`: `time`
           - `wake`: `time`
@@ -62,6 +66,15 @@
       - `TARGET` must be `left` or `right` for couples mode or `both` for solo
       - `FIELD` is one of `sleep`, `wake`, `temperatures`, `alarm`
       - Ex: `left.sleep=20:30`
+    - `set_target` (`SIDE=VALUE`): sets manual target temperature for a side
+      - `SIDE` must be `left` or `right`
+      - `VALUE` is a temperature in degrees celsius or `none` to clear
+      - Ex: `left=23.5`, `right=none`
+      - When set, overrides profile interpolation for that side
+    - `set_enabled` (`SIDE=VALUE`): enables or disables a side entirely
+      - `SIDE` must be `left` or `right`
+      - `VALUE` must be `true` or `false`
+      - Ex: `left=false`, `right=true`
     - `set_presence_config` (`FIELD=VALUE`)
       - `FIELD` must be one of `baselines`, `threshold`, `debounce_count`
       - Ex: `threshold=50`

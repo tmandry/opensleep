@@ -57,6 +57,10 @@ pub async fn run(
     let mut away_mode = cfg.away_mode;
     let mut prime = cfg.prime;
     let mut side_config = cfg.profile.clone();
+    let mut left_target = cfg.left_target;
+    let mut right_target = cfg.right_target;
+    let mut left_enabled = cfg.left_enabled;
+    let mut right_enabled = cfg.right_enabled;
     drop(cfg);
 
     let (mut writer, mut reader) = create_framed_port::<FrozenPacket>(port, BAUD)?.split();
@@ -104,7 +108,11 @@ pub async fn run(
                 &timezone,
                 &away_mode,
                 &prime,
-                &side_config
+                &side_config,
+                &left_target,
+                &right_target,
+                &left_enabled,
+                &right_enabled,
             ) {
                 let now = Instant::now();
 
@@ -138,6 +146,10 @@ pub async fn run(
                 away_mode = cfg.away_mode;
                 prime = cfg.prime;
                 side_config = cfg.profile.clone();
+                left_target = cfg.left_target;
+                right_target = cfg.right_target;
+                left_enabled = cfg.left_enabled;
+                right_enabled = cfg.right_enabled;
             }
         }
     }
@@ -149,7 +161,11 @@ fn get_next_command(
     timezone: &TimeZone,
     away_mode: &bool,
     prime_time: &Time,
-    side_config: &SidesConfig,
+    side_config: &Option<SidesConfig>,
+    left_target: &Option<f32>,
+    right_target: &Option<f32>,
+    left_enabled: &bool,
+    right_enabled: &bool,
 ) -> Option<FrozenCommand> {
     let now = Instant::now();
 
@@ -160,7 +176,7 @@ fn get_next_command(
 
     if now.duration_since(timers.last_left_temp) > TEMP_INT {
         let wanted_left =
-            FrozenTarget::calc_wanted(timezone, away_mode, side_config, &BedSide::Left);
+            FrozenTarget::calc_wanted(timezone, away_mode, side_config, &BedSide::Left, left_target, left_enabled);
         timers.last_left_temp = now;
         if state.left_target.as_ref() != Some(&wanted_left) {
             return Some(FrozenCommand::SetTargetTemperature {
@@ -172,7 +188,7 @@ fn get_next_command(
 
     if now.duration_since(timers.last_right_temp) > TEMP_INT {
         let wanted_right =
-            FrozenTarget::calc_wanted(timezone, away_mode, side_config, &BedSide::Right);
+            FrozenTarget::calc_wanted(timezone, away_mode, side_config, &BedSide::Right, right_target, right_enabled);
         timers.last_right_temp = now;
 
         if state.right_target.as_ref() != Some(&wanted_right) {

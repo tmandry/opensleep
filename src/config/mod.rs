@@ -98,9 +98,27 @@ pub struct Config {
     pub prime: Time,
     pub led: LEDConfig,
     pub mqtt: MqttConfig,
-    pub profile: SidesConfig,
+    #[serde(default)]
+    pub profile: Option<SidesConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub presence: Option<PresenceConfig>,
+    /// Manual target temperature for the left side (degrees celsius).
+    /// When set, overrides profile interpolation for this side.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left_target: Option<f32>,
+    /// Manual target temperature for the right side (degrees celsius).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub right_target: Option<f32>,
+    /// Whether the left side is enabled. Defaults to true.
+    #[serde(default = "default_true")]
+    pub left_enabled: bool,
+    /// Whether the right side is enabled. Defaults to true.
+    #[serde(default = "default_true")]
+    pub right_enabled: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Config {
