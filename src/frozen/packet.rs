@@ -19,6 +19,8 @@ pub enum FrozenPacket {
     GetTemperature(GetTemperature),
     PrimingStarted,
     GetFirmware,
+    /// known-unknown packet types
+    Unknown,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
@@ -62,6 +64,10 @@ impl Packet for FrozenPacket {
             0x41 => Self::parse_temperature_update(buf),
             0xC1 => Self::parse_get_temperature(buf),
             0x53 => Self::parse_heartbeat(buf),
+            0x54..=0x55 => {
+                log::trace!("Got known-unknown packet: {buf:?}");
+                Ok(Self::Unknown)
+            }
             0x81 => packet::parse_pong("Frozen/Pong", buf).map(FrozenPacket::Pong),
             0x82 => packet::parse_hardware_info("Frozen/HardwareInfo", buf)
                 .map(FrozenPacket::HardwareInfo),
@@ -88,7 +94,9 @@ impl FrozenPacket {
     }
 
     fn parse_heartbeat(buf: BytesMut) -> Result<Self, PacketError> {
-        validate_packet_size("Frozen/Heartbeat", &buf, 3)?;
+        validate_packet_size("Frozen/Heartbeat", &buf, 9)?;
+        log::trace!("Heartbeat: {buf:?}");
+        // TODO: Should we include the other bytes?
         Ok(FrozenPacket::Heartbeat(buf[1], buf[2]))
     }
 
