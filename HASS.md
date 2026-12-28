@@ -60,6 +60,49 @@ mqtt:
       state_topic: "opensleep/state/config/profile/left/temperatures"
 ```
 
+```yaml
+  - climate:
+      name: "opensleep left"
+      unique_id: "opensleep_climate_left"
+      modes:
+        - "off"
+        - "heat_cool"
+      mode_command_topic: "opensleep/actions/set_enabled"
+      mode_command_template: "left={{ 'true' if value == 'heat_cool' else 'false' }}"
+      mode_state_topic: "opensleep/state/config/left_enabled"
+      mode_state_template: "{{ 'heat_cool' if value == 'true' else 'off' }}"
+      temperature_command_topic: "opensleep/actions/set_target"
+      temperature_command_template: "left={{ value }}"
+      temperature_state_topic: "opensleep/state/frozen/left_target_temp"
+      temperature_state_template: "{{ value | float / 100.0 if value != 'disabled' else '' }}"
+      current_temperature_topic: "opensleep/state/frozen/left_temp"
+      current_temperature_template: "{{ value | float / 100.0 }}"
+      min_temp: 15
+      max_temp: 45
+      temp_step: 0.5
+      temperature_unit: "C"
+  - climate:
+      name: "opensleep right"
+      unique_id: "opensleep_climate_right"
+      modes:
+        - "off"
+        - "heat_cool"
+      mode_command_topic: "opensleep/actions/set_enabled"
+      mode_command_template: "right={{ 'true' if value == 'heat_cool' else 'false' }}"
+      mode_state_topic: "opensleep/state/config/right_enabled"
+      mode_state_template: "{{ 'heat_cool' if value == 'true' else 'off' }}"
+      temperature_command_topic: "opensleep/actions/set_target"
+      temperature_command_template: "right={{ value }}"
+      temperature_state_topic: "opensleep/state/frozen/right_target_temp"
+      temperature_state_template: "{{ value | float / 100.0 if value != 'disabled' else '' }}"
+      current_temperature_topic: "opensleep/state/frozen/right_temp"
+      current_temperature_template: "{{ value | float / 100.0 }}"
+      min_temp: 15
+      max_temp: 45
+      temp_step: 0.5
+      temperature_unit: "C"
+```
+
 ## Dashboard
 
 ```yaml
