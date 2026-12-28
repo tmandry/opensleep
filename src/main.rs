@@ -3,7 +3,6 @@
 
 mod common;
 mod config;
-#[cfg(target_os = "linux")]
 mod frozen;
 mod led;
 mod mqtt;

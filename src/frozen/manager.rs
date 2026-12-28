@@ -6,9 +6,9 @@ use crate::common::{
 use crate::config::{Config, SidesConfig};
 use crate::frozen::{FrozenCommand, FrozenPacket, packet::FrozenTarget, state::FrozenState};
 use crate::led::{IS31FL3194Config, IS31FL3194Controller};
+use embedded_hal::i2c::I2c;
 use futures_util::{SinkExt, StreamExt, stream::SplitSink};
 use jiff::{SignedDuration, Timestamp, civil::Time, tz::TimeZone};
-use linux_embedded_hal::I2cdev;
 use rumqttc::AsyncClient;
 use thiserror::Error;
 use tokio::sync::watch;
@@ -41,10 +41,10 @@ pub enum FrozenError {
 
 type Writer = SplitSink<Framed<SerialStream, PacketCodec<FrozenPacket>>, FrozenCommand>;
 
-pub async fn run(
+pub async fn run<T: I2c>(
     port: &'static str,
     mut config_rx: watch::Receiver<Config>,
-    mut led: IS31FL3194Controller<I2cdev>,
+    mut led: IS31FL3194Controller<T>,
     mut client: AsyncClient,
 ) -> Result<(), FrozenError> {
     log::info!("Initializing Frozen Subsystem...");
@@ -222,9 +222,9 @@ async fn send_command(writer: &mut Writer, cmd: FrozenCommand) {
     }
 }
 
-fn set_led(led: &mut IS31FL3194Controller<I2cdev>, cfg: &IS31FL3194Config) {
+fn set_led<T: I2c>(led: &mut IS31FL3194Controller<T>, cfg: &IS31FL3194Config) {
     if let Err(e) = led.set(cfg) {
-        log::error!("Failed to set LED: {e}");
+        log::error!("Failed to set LED: {e:?}");
     }
 }
 
