@@ -29,10 +29,25 @@
       - `mode`: `DeviceMode`
       - `hwinfo`: `HardwareInfo`
       - `left_temp`: `centidegrees_celcius` (left side water temperature)
-      - `right_temp`: `centidegrees_celcius`
-      - `heatsink_temp`: `centidegrees_celcius`
+      - `right_temp`: `centidegrees_celcius` (right side water temperature)
+      - `ambient_temp`: `centidegrees_celcius` (hub ambient thermistor temperature)
+      - `heatsink_temp`: `centidegrees_celcius` (heatsink temperature)
       - `left_target_temp`: `centidegrees_celcius`|`disabled` (target left side water temperature)
       - `right_target_temp`: `centidegrees_celcius`|`disabled`
+      - `water_ok`: `bool` (retained; true when water tank is present/not empty)
+      - `low_water`: `bool` (retained; inverse of `water_ok`)
+      - `water_level`: `f32` (Pod 4 capacitive water sensor reading)
+      - `is_priming`: `bool` (retained)
+      - `needs_prime`: `u8` (retained; Pod 4 prime counter/flag)
+      - `leak_detected`: `bool` (retained; Pod 4 hub leak detector)
+      - `left_power`, `right_power`: `f32` (Pod 4 TEC/PID power output)
+      - `left_pump_water`, `right_pump_water`: `bool` (retained; Pod 4 per-side pump reservoir water)
+      - `left_flowrate`, `right_flowrate`: `f32` (Pod 4 flowrate sensor)
+      - `top_fan_rpm`, `bottom_fan_rpm`: `u16` (Pod 4 fan speeds)
+      - `hub_temp`: `f32` (Pod 4 internal condensation sensor temp in deg C; self-heats when active)
+      - `hub_humidity`: `f32` (Pod 4 internal condensation sensor relative humidity %)
+      - `dew_point`: `f32` (Pod 4 dew point in deg C; cooling clamps to `dew_point - 1.0`)
+      - `left_throttling`, `right_throttling`: `bool` (retained; Pod 4 condensation throttling state)
 
     - `config/`: Published config from `config.ron`. Modifications will be saved back to `config.ron`. 
       - `timezone`: `string`
