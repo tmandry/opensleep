@@ -55,7 +55,7 @@ pub async fn run<T: I2c>(
     log::info!("Initializing Frozen Subsystem...");
 
     let cfg = config_rx.borrow_and_update();
-    let mut led_state = LedState::from_config(&cfg.led);
+    let mut led_state = LedState::from_config(&cfg.led, &cfg.water_alert);
     apply_pending_led(&mut led, &mut led_state);
     let timezone = cfg.timezone.clone();
     let mut away_mode = cfg.away_mode;
@@ -65,6 +65,7 @@ pub async fn run<T: I2c>(
     let mut right_target = cfg.right_target;
     let mut left_enabled = cfg.left_enabled;
     let mut right_enabled = cfg.right_enabled;
+    let mut water_alert = cfg.water_alert.clone();
     drop(cfg);
 
     publish_guaranteed_wait(&mut client, TOPIC_LED_STATE, true, led_state.light_state_json()).await;
@@ -104,7 +105,9 @@ pub async fn run<T: I2c>(
                         );
                         was_active = is_active;
                     }
+                    let warning = state.sync_water_warning(&mut client, &water_alert).await;
                     led_state.set_active(is_active);
+                    led_state.set_water_warning(warning);
                     apply_pending_led(&mut led, &mut led_state);
                 }
                 Err(e) => {
@@ -183,7 +186,7 @@ pub async fn run<T: I2c>(
             },
 
             Ok(_) = config_rx.changed() => {
-                let led_cfg = {
+                let (led_cfg, new_water_alert) = {
                     let cfg = config_rx.borrow();
                     away_mode = cfg.away_mode;
                     prime = cfg.prime;
@@ -192,9 +195,12 @@ pub async fn run<T: I2c>(
                     right_target = cfg.right_target;
                     left_enabled = cfg.left_enabled;
                     right_enabled = cfg.right_enabled;
-                    cfg.led.clone()
+                    (cfg.led.clone(), cfg.water_alert.clone())
                 };
-                led_state.update_config(&led_cfg);
+                water_alert = new_water_alert;
+                let warning = state.sync_water_warning(&mut client, &water_alert).await;
+                led_state.set_water_warning(warning);
+                led_state.update_config(&led_cfg, &water_alert);
                 apply_pending_led(&mut led, &mut led_state);
             }
         }

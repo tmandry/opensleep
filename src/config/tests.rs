@@ -32,3 +32,15 @@ async fn test_load_couples_config() {
         _ => panic!("Expected couples profile"),
     }
 }
+
+#[tokio::test]
+async fn test_load_manual_config() {
+    let config = Config::load("example_manual.ron").await.unwrap();
+    assert_eq!(config.profile, None);
+    assert_eq!(config.water_alert, WaterAlertConfig::default());
+    assert!(!config.water_alert.show_when_active);
+    assert_eq!(config.left_target, Some(25.0));
+    assert_eq!(config.right_target, Some(23.0));
+    assert!(config.left_enabled);
+    assert!(config.right_enabled);
+}

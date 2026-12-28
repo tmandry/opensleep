@@ -37,6 +37,7 @@
       - `water_ok`: `bool` (retained; true when water tank is present/not empty)
       - `low_water`: `bool` (retained; inverse of `water_ok`)
       - `water_level`: `f32` (Pod 4 capacitive water sensor reading)
+      - `water_warning`: `"ok"`|`"low"`|`"empty"` (retained; Pod-owned two-tier water alert state computed from `water_ok` and `water_level` with hysteresis)
       - `is_priming`: `bool` (retained)
       - `needs_prime`: `u8` (retained; Pod 4 prime counter/flag)
       - `leak_detected`: `bool` (retained; Pod 4 hub leak detector)
@@ -59,6 +60,12 @@
         - `idle`: `LedPattern`
         - `active`: `LedPattern`
         - `band`: `CurrentBand`
+      - `water_alert/`
+        - `low`: `LedPattern` (default `SlowBreath(255, 100, 0)`)
+        - `empty`: `LedPattern` (default `FastPulse(255, 0, 0)`)
+        - `low_threshold`: `f32` (default `0.15`)
+        - `low_clear_threshold`: `f32` (default `0.20`)
+        - `show_when_active`: `bool` (default `false`; suppresses water alert LED while a bed side is running)
       - `left_target`: `celcius`|`"none"` (manual target temperature for left side)
       - `right_target`: `celcius`|`"none"` (manual target temperature for right side)
       - `left_enabled`: `bool` (whether left side is enabled)
@@ -78,7 +85,7 @@
   - `actions/` NOTE `set_*` actions save changes back to `config.ron`; `calibrate`, `prime`, and `led/*` are runtime actions and do not modify `config.ron`.
     - `calibrate`: triggers presence calibration, do not sit on the bed during this time
     - `prime`: triggers an immediate prime cycle (does not modify the daily `prime` time)
-    - `led/set` (JSON): Home Assistant MQTT JSON Light override command (`state`: `"ON"`/`"OFF"`, `brightness`: `0..255`, `color`: `{"r","g","b"}`, `effect`: `"solid"`, `"slow_breath"`, `"fast_breath"`, `"slow_pulse"`, `"pulse"`, `"fast_pulse"`, `"slow_rainbow"`, `"fast_rainbow"`). Volatile across restarts; turning `OFF` returns control to the underlying active / idle pattern.
+    - `led/set` (JSON): Home Assistant MQTT JSON Light override command (`state`: `"ON"`/`"OFF"`, `brightness`: `0..255`, `color`: `{"r","g","b"}`, `effect`: `"solid"`, `"slow_breath"`, `"fast_breath"`, `"slow_pulse"`, `"pulse"`, `"fast_pulse"`, `"slow_rainbow"`, `"fast_rainbow"`). Volatile across restarts; turning `OFF` returns control to the underlying water-alert / active / idle pattern.
     - `led/flash` (JSON, optional/empty payload uses defaults): briefly flashes the LED and restores the prior state. Fields: `color` (`{"r","g","b"}`, default white), `brightness` (`0..255`, default `128`), `duration_ms` (`20..=5000`, default `250`), `count` (`1..=10`, default `1`), `gap_ms` (`20..=2000`, default `150`). Out-of-range values return an `error` result.
     - `set_away_mode` (`bool`): sets away mode config
     - `set_prime` (`time`): sets time to prime

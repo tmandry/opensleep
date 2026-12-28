@@ -1,3 +1,5 @@
+use std::fmt;
+
 use rumqttc::AsyncClient;
 
 use crate::{
@@ -5,12 +7,31 @@ use crate::{
         packet::{BedSide, HardwareInfo},
         serial::DeviceMode,
     },
+    config::WaterAlertConfig,
     frozen::packet::{
         CondensationTelemetry, FrozenPacket, FrozenTarget, HealthTelemetry, Heartbeat,
         TemperatureUpdate, ThermostatTelemetry,
     },
     mqtt::{publish_guaranteed_wait, publish_high_freq},
 };
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum WaterWarning {
+    #[default]
+    Ok,
+    Low,
+    Empty,
+}
+
+impl fmt::Display for WaterWarning {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Ok => f.write_str("ok"),
+            Self::Low => f.write_str("low"),
+            Self::Empty => f.write_str("empty"),
+        }
+    }
+}
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FrozenState {
@@ -22,6 +43,8 @@ pub struct FrozenState {
     pub is_priming: Option<bool>,
     pub water_ok: Option<bool>,
     pub water_level: Option<f32>,
+    level_low: bool,
+    pub water_warning: Option<WaterWarning>,
     pub needs_prime: Option<u8>,
     pub leak_detected: Option<bool>,
     pub left_pump_water: Option<bool>,
@@ -42,6 +65,7 @@ const TOPIC_RIGHT_TARGET_TEMP: &str = "opensleep/state/frozen/right_target_temp"
 const TOPIC_WATER_OK: &str = "opensleep/state/frozen/water_ok";
 const TOPIC_LOW_WATER: &str = "opensleep/state/frozen/low_water";
 const TOPIC_WATER_LEVEL: &str = "opensleep/state/frozen/water_level";
+const TOPIC_WATER_WARNING: &str = "opensleep/state/frozen/water_warning";
 const TOPIC_IS_PRIMING: &str = "opensleep/state/frozen/is_priming";
 const TOPIC_NEEDS_PRIME: &str = "opensleep/state/frozen/needs_prime";
 const TOPIC_LEAK_DETECTED: &str = "opensleep/state/frozen/leak_detected";
@@ -81,6 +105,36 @@ async fn publish_if_changed<T: PartialEq + ToString>(
 impl FrozenState {
     pub fn is_awake(&self) -> bool {
         self.device_mode == DeviceMode::Firmware
+    }
+
+    /// Compute the current water warning state, applying hysteresis to `water_level`.
+    pub fn compute_water_warning(&mut self, cfg: &WaterAlertConfig) -> WaterWarning {
+        if let Some(level) = self.water_level {
+            if level < cfg.low_threshold {
+                self.level_low = true;
+            } else if level > cfg.low_clear_threshold {
+                self.level_low = false;
+            }
+        }
+        if self.water_ok == Some(false) {
+            WaterWarning::Empty
+        } else if self.level_low {
+            WaterWarning::Low
+        } else {
+            WaterWarning::Ok
+        }
+    }
+
+    pub async fn sync_water_warning(
+        &mut self,
+        client: &mut AsyncClient,
+        cfg: &WaterAlertConfig,
+    ) -> WaterWarning {
+        let warning = self.compute_water_warning(cfg);
+        if publish_if_changed(&mut self.water_warning, warning, client, TOPIC_WATER_WARNING).await {
+            log::info!("Water warning: {warning}");
+        }
+        warning
     }
 
     pub async fn set_device_mode(&mut self, client: &mut AsyncClient, mode: DeviceMode) {
@@ -326,5 +380,40 @@ impl FrozenState {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn water_warning_hysteresis_and_empty_priority() {
+        let cfg = WaterAlertConfig::default();
+        let mut state = FrozenState::default();
+
+        assert_eq!(state.compute_water_warning(&cfg), WaterWarning::Ok);
+
+        // Above low threshold stays Ok
+        state.water_ok = Some(true);
+        state.water_level = Some(0.16);
+        assert_eq!(state.compute_water_warning(&cfg), WaterWarning::Ok);
+
+        // Drop below low_threshold (0.15) -> Low
+        state.water_level = Some(0.14);
+        assert_eq!(state.compute_water_warning(&cfg), WaterWarning::Low);
+
+        // Stay Low inside hysteresis band [0.15, 0.20]
+        state.water_level = Some(0.18);
+        assert_eq!(state.compute_water_warning(&cfg), WaterWarning::Low);
+
+        // Empty outranks Low
+        state.water_ok = Some(false);
+        assert_eq!(state.compute_water_warning(&cfg), WaterWarning::Empty);
+
+        // Refill above low_clear_threshold (0.20) clears back to Ok
+        state.water_ok = Some(true);
+        state.water_level = Some(0.83);
+        assert_eq!(state.compute_water_warning(&cfg), WaterWarning::Ok);
     }
 }

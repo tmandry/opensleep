@@ -30,6 +30,33 @@ pub struct LEDConfig {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WaterAlertConfig {
+    /// LED pattern when water level drops below `low_threshold`.
+    pub low: LedPattern,
+    /// LED pattern when the water tank is empty (`water_ok == false`).
+    pub empty: LedPattern,
+    /// Normalized capacitive water level below which `low` triggers.
+    pub low_threshold: f32,
+    /// Normalized capacitive water level above which `low` clears (hysteresis).
+    pub low_clear_threshold: f32,
+    /// Show water alerts even while a bed side is actively running.
+    pub show_when_active: bool,
+}
+
+impl Default for WaterAlertConfig {
+    fn default() -> Self {
+        Self {
+            low: LedPattern::SlowBreath(255, 100, 0),
+            empty: LedPattern::FastPulse(255, 0, 0),
+            low_threshold: 0.15,
+            low_clear_threshold: 0.20,
+            show_when_active: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MqttConfig {
     pub server: String,
     pub port: u16,
@@ -97,6 +124,8 @@ pub struct Config {
     #[serde(deserialize_with = "time_de", serialize_with = "time_ser")]
     pub prime: Time,
     pub led: LEDConfig,
+    #[serde(default)]
+    pub water_alert: WaterAlertConfig,
     pub mqtt: MqttConfig,
     #[serde(default)]
     pub profile: Option<SidesConfig>,

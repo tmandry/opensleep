@@ -18,6 +18,14 @@ const TOPIC_LED_IDLE: &str = "opensleep/state/config/led/idle";
 const TOPIC_LED_ACTIVE: &str = "opensleep/state/config/led/active";
 const TOPIC_LED_BAND: &str = "opensleep/state/config/led/band";
 
+const TOPIC_WATER_ALERT_LOW: &str = "opensleep/state/config/water_alert/low";
+const TOPIC_WATER_ALERT_EMPTY: &str = "opensleep/state/config/water_alert/empty";
+const TOPIC_WATER_ALERT_LOW_THRESHOLD: &str = "opensleep/state/config/water_alert/low_threshold";
+const TOPIC_WATER_ALERT_LOW_CLEAR_THRESHOLD: &str =
+    "opensleep/state/config/water_alert/low_clear_threshold";
+const TOPIC_WATER_ALERT_SHOW_WHEN_ACTIVE: &str =
+    "opensleep/state/config/water_alert/show_when_active";
+
 const TOPIC_PROFILE_TYPE: &str = "opensleep/state/config/profile/type";
 
 const TOPIC_PROFILE_LEFT_SLEEP: &str = "opensleep/state/config/profile/left/sleep";
@@ -136,6 +144,43 @@ impl Config {
         )
         .await;
         publish_guaranteed_wait(client, TOPIC_LED_BAND, true, self.led.band.to_string()).await;
+
+        // water alert
+        publish_guaranteed_wait(
+            client,
+            TOPIC_WATER_ALERT_LOW,
+            true,
+            format!("{:?}", self.water_alert.low),
+        )
+        .await;
+        publish_guaranteed_wait(
+            client,
+            TOPIC_WATER_ALERT_EMPTY,
+            true,
+            format!("{:?}", self.water_alert.empty),
+        )
+        .await;
+        publish_guaranteed_wait(
+            client,
+            TOPIC_WATER_ALERT_LOW_THRESHOLD,
+            true,
+            self.water_alert.low_threshold.to_string(),
+        )
+        .await;
+        publish_guaranteed_wait(
+            client,
+            TOPIC_WATER_ALERT_LOW_CLEAR_THRESHOLD,
+            true,
+            self.water_alert.low_clear_threshold.to_string(),
+        )
+        .await;
+        publish_guaranteed_wait(
+            client,
+            TOPIC_WATER_ALERT_SHOW_WHEN_ACTIVE,
+            true,
+            self.water_alert.show_when_active.to_string(),
+        )
+        .await;
 
         // presence
         if let Some(presence) = &self.presence {

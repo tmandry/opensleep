@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 use tokio::time::{Duration, Instant};
 
-use crate::config::LEDConfig;
+use crate::config::{LEDConfig, WaterAlertConfig};
+use crate::frozen::state::WaterWarning;
 use crate::led::{IS31FL3194Config, LedPattern};
 
 pub const TOPIC_LED_STATE: &str = "opensleep/state/led";
@@ -209,36 +210,45 @@ struct ActiveFlash {
     deadline: Instant,
 }
 
-/// Choose the LED pattern by priority: temporary flash, HA override,
+/// Choose the LED pattern by priority: temporary flash, HA override, water alert,
 /// active pattern, then idle pattern.
 pub struct LedState {
     led: LEDConfig,
+    water_alert: WaterAlertConfig,
     is_active: bool,
+    water_warning: WaterWarning,
     light: LightState,
     flash: Option<ActiveFlash>,
     last_applied: Option<LedPattern>,
 }
 
 impl LedState {
-    pub fn from_config(led: &LEDConfig) -> Self {
+    pub fn from_config(led: &LEDConfig, water_alert: &WaterAlertConfig) -> Self {
         Self {
             led: led.clone(),
+            water_alert: water_alert.clone(),
             is_active: false,
+            water_warning: WaterWarning::Ok,
             light: LightState::default(),
             flash: None,
             last_applied: None,
         }
     }
 
-    pub fn update_config(&mut self, led: &LEDConfig) {
-        if self.led != *led {
+    pub fn update_config(&mut self, led: &LEDConfig, water_alert: &WaterAlertConfig) {
+        if self.led != *led || self.water_alert != *water_alert {
             self.led = led.clone();
+            self.water_alert = water_alert.clone();
             self.last_applied = None;
         }
     }
 
     pub fn set_active(&mut self, active: bool) {
         self.is_active = active;
+    }
+
+    pub fn set_water_warning(&mut self, warning: WaterWarning) {
+        self.water_warning = warning;
     }
 
     pub fn light_state_json(&self) -> String {
@@ -314,6 +324,14 @@ impl LedState {
             };
         }
 
+        if !self.is_active || self.water_alert.show_when_active {
+            match self.water_warning {
+                WaterWarning::Empty => return self.water_alert.empty.clone(),
+                WaterWarning::Low => return self.water_alert.low.clone(),
+                WaterWarning::Ok => {}
+            }
+        }
+
         if self.is_active {
             self.led.active.clone()
         } else {
@@ -350,12 +368,36 @@ mod tests {
     }
 
     #[test]
-    fn priority_flash_over_light_over_active_and_idle() {
-        let mut led = LedState::from_config(&test_led_config());
+    fn water_alert_suppressed_when_active_by_default() {
+        let led_cfg = test_led_config();
+        let water_cfg = WaterAlertConfig::default();
+        let mut led = LedState::from_config(&led_cfg, &water_cfg);
+
         assert_eq!(led.effective_pattern(), LedPattern::Off);
 
+        // When idle, Low and Empty warnings drive their respective patterns.
+        led.set_water_warning(WaterWarning::Low);
+        assert_eq!(led.effective_pattern(), LedPattern::SlowBreath(255, 100, 0));
+
+        led.set_water_warning(WaterWarning::Empty);
+        assert_eq!(led.effective_pattern(), LedPattern::FastPulse(255, 0, 0));
+
+        // Turning a bed side on suppresses water alerts by default (avoiding sleep hours).
         led.set_active(true);
         assert_eq!(led.effective_pattern(), LedPattern::Fixed(0, 0, 10));
+
+        // Opting in via show_when_active lets water alerts show while active.
+        let mut show_active = water_cfg.clone();
+        show_active.show_when_active = true;
+        led.update_config(&led_cfg, &show_active);
+        assert_eq!(led.effective_pattern(), LedPattern::FastPulse(255, 0, 0));
+    }
+
+    #[test]
+    fn priority_flash_over_light_over_water_alert() {
+        let mut led = LedState::from_config(&test_led_config(), &WaterAlertConfig::default());
+        led.set_water_warning(WaterWarning::Empty);
+        assert_eq!(led.effective_pattern(), LedPattern::FastPulse(255, 0, 0));
 
         led.apply_light_command(HaLightCommand {
             state: Some(Power::On),
@@ -396,14 +438,15 @@ mod tests {
         assert_eq!(led.next_deadline(), None);
         assert_eq!(led.effective_pattern(), LedPattern::Pulse(0, 128, 0));
 
-        // Turning HA light OFF falls back to active
+        // Turning HA light OFF falls back to empty water alert
         led.apply_light_command(HaLightCommand {
             state: Some(Power::Off),
             ..Default::default()
         });
-        assert_eq!(led.effective_pattern(), LedPattern::Fixed(0, 0, 10));
+        assert_eq!(led.effective_pattern(), LedPattern::FastPulse(255, 0, 0));
 
-        led.set_active(false);
+        // Clearing water warning falls back to idle
+        led.set_water_warning(WaterWarning::Ok);
         assert_eq!(led.effective_pattern(), LedPattern::Off);
     }
 
@@ -415,7 +458,7 @@ mod tests {
         )
         .unwrap();
 
-        let mut led = LedState::from_config(&test_led_config());
+        let mut led = LedState::from_config(&test_led_config(), &WaterAlertConfig::default());
         let json = led.apply_light_command(cmd);
         let v: serde_json::Value = serde_json::from_str(&json).unwrap();
         assert_eq!(v["state"], "ON");
@@ -459,7 +502,8 @@ mod tests {
     #[test]
     fn pending_config_deduplicates_and_ignores_unrelated_config_updates() {
         let led_cfg = test_led_config();
-        let mut led = LedState::from_config(&led_cfg);
+        let water_cfg = WaterAlertConfig::default();
+        let mut led = LedState::from_config(&led_cfg, &water_cfg);
 
         let (pat, _) = led.pending_config().unwrap();
         // Before mark_applied, a failed write retries on the next check.
@@ -468,14 +512,14 @@ mod tests {
         led.mark_applied(pat);
         assert!(led.pending_config().is_none());
 
-        // Unchanged LED config does not force a rewrite.
-        led.update_config(&led_cfg);
+        // Unchanged LED + water_alert config does not force a rewrite.
+        led.update_config(&led_cfg, &water_cfg);
         assert!(led.pending_config().is_none());
 
-        // Changing LED config forces a rewrite.
-        let mut changed = led_cfg.clone();
-        changed.idle = LedPattern::Fixed(1, 2, 3);
-        led.update_config(&changed);
+        // Changing water_alert config forces a rewrite.
+        let mut changed = water_cfg.clone();
+        changed.show_when_active = true;
+        led.update_config(&led_cfg, &changed);
         assert!(led.pending_config().is_some());
     }
 }
