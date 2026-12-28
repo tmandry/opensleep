@@ -27,6 +27,8 @@ const TOPIC_RESULT_ACTION: &str = "opensleep/result/action";
 const TOPIC_RESULT_STATUS: &str = "opensleep/result/status";
 const TOPIC_RESULT_MSG: &str = "opensleep/result/message";
 
+const TOPIC_PRIME_NOW: &str = "opensleep/actions/prime";
+
 const SUCCESS: &str = "success";
 const ERROR: &str = "error";
 
@@ -34,6 +36,7 @@ pub struct MqttManager {
     config_tx: watch::Sender<Config>,
     config_rx: watch::Receiver<Config>,
     calibrate_tx: mpsc::Sender<()>,
+    prime_tx: mpsc::Sender<()>,
     pub client: AsyncClient,
     eventloop: EventLoop,
     device_label: String,
@@ -45,6 +48,7 @@ impl MqttManager {
         config_tx: watch::Sender<Config>,
         config_rx: watch::Receiver<Config>,
         calibrate_tx: mpsc::Sender<()>,
+        prime_tx: mpsc::Sender<()>,
         device_label: String,
     ) -> Self {
         log::info!("Initializing MQTT...");
@@ -65,7 +69,7 @@ impl MqttManager {
             topic: TOPIC_AVAILABILITY.to_string(),
             message: OFFLINE.into(),
             qos: QoS::ExactlyOnce,
-            retain: false,
+            retain: true,
         });
 
         let (client, eventloop) = AsyncClient::new(opts, 10);
@@ -74,6 +78,7 @@ impl MqttManager {
             config_tx,
             config_rx,
             calibrate_tx,
+            prime_tx,
             client,
             eventloop,
             device_label,
@@ -188,6 +193,7 @@ impl MqttManager {
         let device_label = self.device_label.clone();
         tokio::spawn(async move {
             subscribe(&mut client, TOPIC_CALIBRATE).await;
+            subscribe(&mut client, TOPIC_PRIME_NOW).await;
             subscribe(&mut client, TOPIC_SET_AWAY_MODE).await;
             subscribe(&mut client, TOPIC_SET_PRIME).await;
             subscribe(&mut client, TOPIC_SET_PROFILE).await;
@@ -204,35 +210,41 @@ impl MqttManager {
         });
     }
 
+    fn reply(&self, action: &'static str, result: Result<String, String>) {
+        let (status, msg) = match result {
+            Ok(msg) => (SUCCESS, msg),
+            Err(msg) => {
+                log::error!("{msg}");
+                (ERROR, msg)
+            }
+        };
+        let mut client = self.client.clone();
+        tokio::spawn(async move {
+            publish_result(&mut client, action, status, msg).await;
+        });
+    }
+
     /// handles a published action
     /// MUST exit quickly without calling any MQTT commands (unless in another task)
     async fn handle_action(&mut self, publ: Publish) {
         if publ.topic == TOPIC_CALIBRATE {
-            let (status, msg) = if let Err(e) = self.calibrate_tx.try_send(()) {
-                let msg = format!("Failed to send to calibrate channel: {e}");
-                log::error!("{msg}");
-                (ERROR, msg)
-            } else {
-                (SUCCESS, "started calibration".to_string())
-            };
-            let mut client = self.client.clone();
-            tokio::spawn(async move {
-                publish_result(&mut client, "calibrate", status, msg).await;
-            });
+            let res = self
+                .calibrate_tx
+                .try_send(())
+                .map(|()| "started calibration".to_string())
+                .map_err(|e| format!("Failed to send to calibrate channel: {e}"));
+            self.reply("calibrate", res);
+        } else if publ.topic == TOPIC_PRIME_NOW {
+            let res = self
+                .prime_tx
+                .try_send(())
+                .map(|()| "requested immediate prime".to_string())
+                .map_err(|e| format!("Failed to send to prime channel: {e}"));
+            self.reply("prime", res);
         } else if publ.topic.starts_with("opensleep/actions/set_") {
             self.handle_set_action(publ).await;
         } else {
-            log::error!("Unkown action published: {}", publ.topic);
-            let mut client = self.client.clone();
-            tokio::spawn(async move {
-                publish_result(
-                    &mut client,
-                    "unknown",
-                    ERROR,
-                    format!("unknown action: {}", publ.topic),
-                )
-                .await;
-            });
+            self.reply("unknown", Err(format!("Unknown action published: {}", publ.topic)));
         }
     }
 

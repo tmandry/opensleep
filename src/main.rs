@@ -45,11 +45,13 @@ pub async fn main() {
     let led = IS31FL3194Controller::new(resetter.take());
 
     let (calibrate_tx, _calibrate_rx) = mpsc::channel(32);
+    let (prime_tx, prime_rx) = mpsc::channel(8);
 
     let mut mqtt_man = MqttManager::new(
         config_tx.clone(),
         config_rx.clone(),
         calibrate_tx,
+        prime_tx,
         device_label,
     );
 
@@ -63,6 +65,7 @@ pub async fn main() {
             frozen::PORT,
             config_rx.clone(),
             led,
+            prime_rx,
             mqtt_man.client.clone()
         ) => {
             match res {

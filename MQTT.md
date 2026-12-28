@@ -2,7 +2,7 @@
 
 - `opensleep/`
 
-  - `availability`: `string` ("online")
+  - `availability`: `string` (retained; `"online"` or `"offline"` via LWT)
 
   - `device/`
     - `name`: `string` ("opensleep")
@@ -49,7 +49,7 @@
       - `dew_point`: `f32` (Pod 4 dew point in deg C; cooling clamps to `dew_point - 1.0`)
       - `left_throttling`, `right_throttling`: `bool` (retained; Pod 4 condensation throttling state)
 
-    - `config/`: Published config from `config.ron`. Modifications will be saved back to `config.ron`. 
+    - `config/`: Published config from `config.ron`. Modifications via `actions/set_*` will be saved back to `config.ron`.
       - `timezone`: `string`
       - `away_mode`: `bool`
       - `prime`: `time`
@@ -73,8 +73,9 @@
         - `threshold`: `u16`
         - `debounce_count`: `u8`
 
-  - `actions/` NOTE any changes to config here will be saved back to the `config.ron` file.
+  - `actions/` NOTE `set_*` actions save changes back to `config.ron`; `calibrate` and `prime` are runtime actions and do not modify `config.ron`.
     - `calibrate`: triggers presence calibration, do not sit on the bed during this time
+    - `prime`: triggers an immediate prime cycle (does not modify the daily `prime` time)
     - `set_away_mode` (`bool`): sets away mode config
     - `set_prime` (`time`): sets time to prime
     - `set_profile` (`TARGET.FIELD=VALUE`)

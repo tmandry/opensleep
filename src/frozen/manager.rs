@@ -11,7 +11,7 @@ use futures_util::{SinkExt, StreamExt, stream::SplitSink};
 use jiff::{SignedDuration, Timestamp, civil::Time, tz::TimeZone};
 use rumqttc::AsyncClient;
 use thiserror::Error;
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 use tokio::time::{Duration, Instant, interval, sleep};
 use tokio_serial::SerialStream;
 use tokio_util::codec::Framed;
@@ -45,6 +45,7 @@ pub async fn run<T: I2c>(
     port: &'static str,
     mut config_rx: watch::Receiver<Config>,
     mut led: IS31FL3194Controller<T>,
+    mut prime_rx: mpsc::Receiver<()>,
     mut client: AsyncClient,
 ) -> Result<(), FrozenError> {
     log::info!("Initializing Frozen Subsystem...");
@@ -77,6 +78,7 @@ pub async fn run<T: I2c>(
     let mut timers = CommandTimers::default();
     let mut was_active = false;
     let mut wake_attempts = 0;
+    let mut pending_prime = false;
 
     loop {
         tokio::select! {
@@ -100,6 +102,11 @@ pub async fn run<T: I2c>(
                 }
             },
 
+            Some(()) = prime_rx.recv() => {
+                log::info!("Immediate prime requested via MQTT");
+                pending_prime = true;
+            },
+
             // sends commands separated by 20ms
             // before sending any commands, wakes the device by sending ping + jump fw
             _ = interval.tick() => if let Some(cmd) = get_next_command(
@@ -108,6 +115,7 @@ pub async fn run<T: I2c>(
                 &timezone,
                 &away_mode,
                 &prime,
+                &mut pending_prime,
                 &side_config,
                 &left_target,
                 &right_target,
@@ -155,12 +163,14 @@ pub async fn run<T: I2c>(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn get_next_command(
     timers: &mut CommandTimers,
     state: &FrozenState,
     timezone: &TimeZone,
     away_mode: &bool,
     prime_time: &Time,
+    pending_prime: &mut bool,
     side_config: &Option<SidesConfig>,
     left_target: &Option<f32>,
     right_target: &Option<f32>,
@@ -172,6 +182,14 @@ fn get_next_command(
     if state.hardware_info.is_none() && now.duration_since(timers.last_hwinfo) > HWINFO_INT {
         timers.last_hwinfo = now;
         return Some(FrozenCommand::GetHardwareInfo);
+    }
+
+    if *pending_prime {
+        if state.is_awake() {
+            *pending_prime = false;
+            timers.last_prime = now;
+        }
+        return Some(FrozenCommand::Prime);
     }
 
     if now.duration_since(timers.last_left_temp) > TEMP_INT {
