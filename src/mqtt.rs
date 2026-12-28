@@ -2,8 +2,12 @@ use crate::{
     NAME, VERSION,
     config::{
         self, Config,
-        mqtt::{TOPIC_SET_AWAY_MODE, TOPIC_SET_ENABLED, TOPIC_SET_PRESENCE, TOPIC_SET_PRIME, TOPIC_SET_PROFILE, TOPIC_SET_TARGET},
+        mqtt::{
+            TOPIC_SET_AWAY_MODE, TOPIC_SET_ENABLED, TOPIC_SET_PRESENCE, TOPIC_SET_PRIME,
+            TOPIC_SET_PROFILE, TOPIC_SET_TARGET,
+        },
     },
+    led::state::{FlashCommand, HaLightCommand, LedCommand, TOPIC_LED_FLASH, TOPIC_LED_SET},
     sensor::presence::TOPIC_CALIBRATE,
 };
 use rumqttc::{
@@ -36,6 +40,7 @@ pub struct MqttManager {
     config_tx: watch::Sender<Config>,
     config_rx: watch::Receiver<Config>,
     calibrate_tx: mpsc::Sender<()>,
+    led_tx: mpsc::Sender<LedCommand>,
     prime_tx: mpsc::Sender<()>,
     pub client: AsyncClient,
     eventloop: EventLoop,
@@ -48,6 +53,7 @@ impl MqttManager {
         config_tx: watch::Sender<Config>,
         config_rx: watch::Receiver<Config>,
         calibrate_tx: mpsc::Sender<()>,
+        led_tx: mpsc::Sender<LedCommand>,
         prime_tx: mpsc::Sender<()>,
         device_label: String,
     ) -> Self {
@@ -78,6 +84,7 @@ impl MqttManager {
             config_tx,
             config_rx,
             calibrate_tx,
+            led_tx,
             prime_tx,
             client,
             eventloop,
@@ -194,6 +201,8 @@ impl MqttManager {
         tokio::spawn(async move {
             subscribe(&mut client, TOPIC_CALIBRATE).await;
             subscribe(&mut client, TOPIC_PRIME_NOW).await;
+            subscribe(&mut client, TOPIC_LED_SET).await;
+            subscribe(&mut client, TOPIC_LED_FLASH).await;
             subscribe(&mut client, TOPIC_SET_AWAY_MODE).await;
             subscribe(&mut client, TOPIC_SET_PRIME).await;
             subscribe(&mut client, TOPIC_SET_PROFILE).await;
@@ -241,6 +250,35 @@ impl MqttManager {
                 .map(|()| "requested immediate prime".to_string())
                 .map_err(|e| format!("Failed to send to prime channel: {e}"));
             self.reply("prime", res);
+        } else if publ.topic == TOPIC_LED_SET {
+            let payload = String::from_utf8_lossy(&publ.payload);
+            let res = serde_json::from_str::<HaLightCommand>(payload.trim())
+                .map_err(|e| format!("Invalid LED light JSON: {e}"))
+                .and_then(|cmd| {
+                    self.led_tx
+                        .try_send(LedCommand::SetLight(cmd))
+                        .map(|()| "updated LED light state".to_string())
+                        .map_err(|e| format!("Failed to queue LED command: {e}"))
+                });
+            self.reply("led/set", res);
+        } else if publ.topic == TOPIC_LED_FLASH {
+            let payload = String::from_utf8_lossy(&publ.payload);
+            let trimmed = payload.trim();
+            let parsed = if trimmed.is_empty() {
+                Ok(FlashCommand::default())
+            } else {
+                serde_json::from_str::<FlashCommand>(trimmed)
+                    .map_err(|e| format!("Invalid LED flash JSON: {e}"))
+            };
+            let res = parsed
+                .and_then(|cmd| cmd.validate().map(|()| cmd))
+                .and_then(|cmd| {
+                    self.led_tx
+                        .try_send(LedCommand::Flash(cmd))
+                        .map(|()| "triggered LED flash".to_string())
+                        .map_err(|e| format!("Failed to queue LED flash: {e}"))
+                });
+            self.reply("led/flash", res);
         } else if publ.topic.starts_with("opensleep/actions/set_") {
             self.handle_set_action(publ).await;
         } else {

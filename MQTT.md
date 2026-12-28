@@ -49,6 +49,8 @@
       - `dew_point`: `f32` (Pod 4 dew point in deg C; cooling clamps to `dew_point - 1.0`)
       - `left_throttling`, `right_throttling`: `bool` (retained; Pod 4 condensation throttling state)
 
+    - `led`: JSON (retained, volatile across restarts – resets to `"OFF"` when opensleep starts; HA MQTT JSON Light override state: `{"state":"ON"|"OFF","color_mode":"rgb","brightness":0..255,"color":{"r":0..255,"g":0..255,"b":0..255},"effect":"solid"|...}`)
+
     - `config/`: Published config from `config.ron`. Modifications via `actions/set_*` will be saved back to `config.ron`.
       - `timezone`: `string`
       - `away_mode`: `bool`
@@ -73,9 +75,11 @@
         - `threshold`: `u16`
         - `debounce_count`: `u8`
 
-  - `actions/` NOTE `set_*` actions save changes back to `config.ron`; `calibrate` and `prime` are runtime actions and do not modify `config.ron`.
+  - `actions/` NOTE `set_*` actions save changes back to `config.ron`; `calibrate`, `prime`, and `led/*` are runtime actions and do not modify `config.ron`.
     - `calibrate`: triggers presence calibration, do not sit on the bed during this time
     - `prime`: triggers an immediate prime cycle (does not modify the daily `prime` time)
+    - `led/set` (JSON): Home Assistant MQTT JSON Light override command (`state`: `"ON"`/`"OFF"`, `brightness`: `0..255`, `color`: `{"r","g","b"}`, `effect`: `"solid"`, `"slow_breath"`, `"fast_breath"`, `"slow_pulse"`, `"pulse"`, `"fast_pulse"`, `"slow_rainbow"`, `"fast_rainbow"`). Volatile across restarts; turning `OFF` returns control to the underlying active / idle pattern.
+    - `led/flash` (JSON, optional/empty payload uses defaults): briefly flashes the LED and restores the prior state. Fields: `color` (`{"r","g","b"}`, default white), `brightness` (`0..255`, default `128`), `duration_ms` (`20..=5000`, default `250`), `count` (`1..=10`, default `1`), `gap_ms` (`20..=2000`, default `150`). Out-of-range values return an `error` result.
     - `set_away_mode` (`bool`): sets away mode config
     - `set_prime` (`time`): sets time to prime
     - `set_profile` (`TARGET.FIELD=VALUE`)

@@ -5,14 +5,17 @@ use crate::common::{
 };
 use crate::config::{Config, SidesConfig};
 use crate::frozen::{FrozenCommand, FrozenPacket, packet::FrozenTarget, state::FrozenState};
-use crate::led::{IS31FL3194Config, IS31FL3194Controller};
+use crate::led::{
+    IS31FL3194Controller, LedCommand, LedState, state::TOPIC_LED_STATE,
+};
+use crate::mqtt::publish_guaranteed_wait;
 use embedded_hal::i2c::I2c;
 use futures_util::{SinkExt, StreamExt, stream::SplitSink};
 use jiff::{SignedDuration, Timestamp, civil::Time, tz::TimeZone};
 use rumqttc::AsyncClient;
 use thiserror::Error;
 use tokio::sync::{mpsc, watch};
-use tokio::time::{Duration, Instant, interval, sleep};
+use tokio::time::{Duration, Instant, interval, sleep, sleep_until};
 use tokio_serial::SerialStream;
 use tokio_util::codec::Framed;
 
@@ -45,15 +48,15 @@ pub async fn run<T: I2c>(
     port: &'static str,
     mut config_rx: watch::Receiver<Config>,
     mut led: IS31FL3194Controller<T>,
+    mut led_rx: mpsc::Receiver<LedCommand>,
     mut prime_rx: mpsc::Receiver<()>,
     mut client: AsyncClient,
 ) -> Result<(), FrozenError> {
     log::info!("Initializing Frozen Subsystem...");
 
     let cfg = config_rx.borrow_and_update();
-    let led_idle = cfg.led.idle.get_config(cfg.led.band.clone());
-    let led_active = cfg.led.active.get_config(cfg.led.band.clone());
-    set_led(&mut led, &led_idle);
+    let mut led_state = LedState::from_config(&cfg.led);
+    apply_pending_led(&mut led, &mut led_state);
     let timezone = cfg.timezone.clone();
     let mut away_mode = cfg.away_mode;
     let mut prime = cfg.prime;
@@ -63,6 +66,8 @@ pub async fn run<T: I2c>(
     let mut left_enabled = cfg.left_enabled;
     let mut right_enabled = cfg.right_enabled;
     drop(cfg);
+
+    publish_guaranteed_wait(&mut client, TOPIC_LED_STATE, true, led_state.light_state_json()).await;
 
     let (mut writer, mut reader) = create_framed_port::<FrozenPacket>(port, BAUD)?.split();
 
@@ -81,25 +86,53 @@ pub async fn run<T: I2c>(
     let mut pending_prime = false;
 
     loop {
+        let flash_deadline = led_state.next_deadline();
         tokio::select! {
             Some(result) = reader.next() => match result {
                 Ok(packet) => {
                     state.handle_packet(&mut client, packet).await;
 
-                    if state.is_active() != was_active {
-                        if was_active {
-                            log::info!("Profile ended!");
-                            set_led(&mut led, &led_idle);
-                        } else {
-                            log::info!("Starting profile!");
-                            set_led(&mut led, &led_active);
-                        }
-                        was_active = !was_active;
+                    let is_active = state.is_active();
+                    if is_active != was_active {
+                        log::info!(
+                            "{}",
+                            if is_active {
+                                "Starting profile!"
+                            } else {
+                                "Profile ended!"
+                            }
+                        );
+                        was_active = is_active;
                     }
+                    led_state.set_active(is_active);
+                    apply_pending_led(&mut led, &mut led_state);
                 }
                 Err(e) => {
                     log::error!("Packet decode error: {e}");
                 }
+            },
+
+            Some(cmd) = led_rx.recv() => {
+                match cmd {
+                    LedCommand::SetLight(light_cmd) => {
+                        let state_json = led_state.apply_light_command(light_cmd);
+                        publish_guaranteed_wait(&mut client, TOPIC_LED_STATE, true, state_json).await;
+                    }
+                    LedCommand::Flash(flash_cmd) => {
+                        led_state.start_flash(flash_cmd, Instant::now());
+                    }
+                }
+                apply_pending_led(&mut led, &mut led_state);
+            },
+
+            _ = async {
+                match flash_deadline {
+                    Some(deadline) => sleep_until(deadline).await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                led_state.tick(Instant::now());
+                apply_pending_led(&mut led, &mut led_state);
             },
 
             Some(()) = prime_rx.recv() => {
@@ -150,14 +183,19 @@ pub async fn run<T: I2c>(
             },
 
             Ok(_) = config_rx.changed() => {
-                let cfg = config_rx.borrow();
-                away_mode = cfg.away_mode;
-                prime = cfg.prime;
-                side_config = cfg.profile.clone();
-                left_target = cfg.left_target;
-                right_target = cfg.right_target;
-                left_enabled = cfg.left_enabled;
-                right_enabled = cfg.right_enabled;
+                let led_cfg = {
+                    let cfg = config_rx.borrow();
+                    away_mode = cfg.away_mode;
+                    prime = cfg.prime;
+                    side_config = cfg.profile.clone();
+                    left_target = cfg.left_target;
+                    right_target = cfg.right_target;
+                    left_enabled = cfg.left_enabled;
+                    right_enabled = cfg.right_enabled;
+                    cfg.led.clone()
+                };
+                led_state.update_config(&led_cfg);
+                apply_pending_led(&mut led, &mut led_state);
             }
         }
     }
@@ -240,9 +278,12 @@ async fn send_command(writer: &mut Writer, cmd: FrozenCommand) {
     }
 }
 
-fn set_led<T: I2c>(led: &mut IS31FL3194Controller<T>, cfg: &IS31FL3194Config) {
-    if let Err(e) = led.set(cfg) {
-        log::error!("Failed to set LED: {e:?}");
+fn apply_pending_led<T: I2c>(led: &mut IS31FL3194Controller<T>, led_state: &mut LedState) {
+    if let Some((pattern, led_cfg)) = led_state.pending_config() {
+        match led.set(&led_cfg) {
+            Ok(()) => led_state.mark_applied(pattern),
+            Err(e) => log::error!("Failed to set LED: {e:?}"),
+        }
     }
 }
 
