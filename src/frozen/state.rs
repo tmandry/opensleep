@@ -75,8 +75,8 @@ const TOPIC_RIGHT_POWER: &str = "opensleep/state/frozen/right_power";
 
 const TOPIC_LEFT_PUMP_WATER: &str = "opensleep/state/frozen/left_pump_water";
 const TOPIC_RIGHT_PUMP_WATER: &str = "opensleep/state/frozen/right_pump_water";
-const TOPIC_LEFT_FLOWRATE: &str = "opensleep/state/frozen/left_flowrate";
-const TOPIC_RIGHT_FLOWRATE: &str = "opensleep/state/frozen/right_flowrate";
+const TOPIC_LEFT_FLOWRATE_TEMP: &str = "opensleep/state/frozen/left_flowrate_temp";
+const TOPIC_RIGHT_FLOWRATE_TEMP: &str = "opensleep/state/frozen/right_flowrate_temp";
 const TOPIC_TOP_FAN_RPM: &str = "opensleep/state/frozen/top_fan_rpm";
 const TOPIC_BOTTOM_FAN_RPM: &str = "opensleep/state/frozen/bottom_fan_rpm";
 
@@ -205,13 +205,13 @@ impl FrozenState {
 
     async fn handle_health_telemetry(&mut self, client: &mut AsyncClient, h: HealthTelemetry) {
         log::debug!(
-            "Health telemetry - L(water={}, rpm={}, flow={:.2}) R(water={}, rpm={}, flow={:.2}) Fans(top={}, bot={})",
+            "Health telemetry - L(water={}, rpm={}, flow_temp={:.2}) R(water={}, rpm={}, flow_temp={:.2}) Fans(top={}, bot={})",
             h.left.pump_water,
             h.left.pump_rpm,
-            h.left.flowrate,
+            h.left.flowrate_temp,
             h.right.pump_water,
             h.right.pump_rpm,
-            h.right.flowrate,
+            h.right.flowrate_temp,
             h.top_fan_rpm,
             h.bottom_fan_rpm
         );
@@ -230,11 +230,15 @@ impl FrozenState {
             TOPIC_RIGHT_PUMP_WATER,
         )
         .await;
-        publish_high_freq(client, TOPIC_LEFT_FLOWRATE, format!("{:.2}", h.left.flowrate));
         publish_high_freq(
             client,
-            TOPIC_RIGHT_FLOWRATE,
-            format!("{:.2}", h.right.flowrate),
+            TOPIC_LEFT_FLOWRATE_TEMP,
+            format!("{:.2}", h.left.flowrate_temp),
+        );
+        publish_high_freq(
+            client,
+            TOPIC_RIGHT_FLOWRATE_TEMP,
+            format!("{:.2}", h.right.flowrate_temp),
         );
         publish_high_freq(client, TOPIC_TOP_FAN_RPM, h.top_fan_rpm.to_string());
         publish_high_freq(client, TOPIC_BOTTOM_FAN_RPM, h.bottom_fan_rpm.to_string());

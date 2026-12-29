@@ -213,11 +213,6 @@ mqtt:
       state_class: measurement
       state_topic: "opensleep/state/frozen/water_level"
   - sensor:
-      name: "opensleep right flowrate"
-      unique_id: "opensleep_right_flowrate"
-      state_class: measurement
-      state_topic: "opensleep/state/frozen/right_flowrate"
-  - sensor:
       name: "opensleep right power"
       unique_id: "opensleep_right_power"
       state_class: measurement

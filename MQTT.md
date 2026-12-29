@@ -43,7 +43,7 @@
       - `leak_detected`: `bool` (retained; Pod 4 hub leak detector)
       - `left_power`, `right_power`: `f32` (Pod 4 TEC/PID power output)
       - `left_pump_water`, `right_pump_water`: `bool` (retained; Pod 4 per-side pump reservoir water)
-      - `left_flowrate`, `right_flowrate`: `f32` (Pod 4 flowrate sensor)
+      - `left_flowrate_temp`, `right_flowrate_temp`: `f32` (Pod 4 thermal flowrate-sensor temperature in deg C)
       - `top_fan_rpm`, `bottom_fan_rpm`: `u16` (Pod 4 fan speeds)
       - `hub_temp`: `f32` (Pod 4 internal condensation sensor temp in deg C; self-heats when active)
       - `hub_humidity`: `f32` (Pod 4 internal condensation sensor relative humidity %)

@@ -89,7 +89,8 @@ pub struct SideHealthTelemetry {
     pub pump_pwm: f32,
     pub pump_current: f32,
     pub tec_current: f32,
-    pub flowrate: f32,
+    /// Temperature (°C) reported by the thermal flowrate sensor (`temps.flowrate`).
+    pub flowrate_temp: f32,
 }
 
 #[derive(Debug, PartialEq, Clone)]
@@ -221,7 +222,7 @@ impl FrozenPacket {
                 pump_pwm: read_f32_be(&buf, 10),
                 pump_current: read_f32_be(&buf, 18),
                 tec_current: read_f32_be(&buf, 26),
-                flowrate: read_f32_be(&buf, 34),
+                flowrate_temp: read_f32_be(&buf, 34),
             },
             right: SideHealthTelemetry {
                 pump_mode: buf[3],
@@ -230,7 +231,7 @@ impl FrozenPacket {
                 pump_pwm: read_f32_be(&buf, 14),
                 pump_current: read_f32_be(&buf, 22),
                 tec_current: read_f32_be(&buf, 30),
-                flowrate: read_f32_be(&buf, 38),
+                flowrate_temp: read_f32_be(&buf, 38),
             },
             top_fan_rpm: read_u16_be(&buf, 42),
             bottom_fan_rpm: read_u16_be(&buf, 44),
@@ -455,8 +456,8 @@ mod tests {
                 assert_eq!(h.version, 1);
                 assert!(!h.left.pump_water);
                 assert!(!h.right.pump_water);
-                assert_eq!(h.left.flowrate, 24.5625);
-                assert_eq!(h.right.flowrate, 23.8125);
+                assert_eq!(h.left.flowrate_temp, 24.5625);
+                assert_eq!(h.right.flowrate_temp, 23.8125);
                 assert_eq!(h.top_fan_rpm, 402);
                 assert_eq!(h.bottom_fan_rpm, 0);
             }
